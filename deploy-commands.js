@@ -28,6 +28,26 @@ const commands = [
         required: true
       }
     ]
+  },
+  {
+    name: 'ticket-open',
+    description: 'Abre un nuevo ticket de soporte',
+    options: [
+      {
+        name: 'razon',
+        description: 'Razón del ticket',
+        type: 3,
+        required: true
+      }
+    ]
+  },
+  {
+    name: 'ticket-close',
+    description: 'Cierra un ticket (solo en canal de ticket)'
+  },
+  {
+    name: 'ticket-list',
+    description: 'Lista todos los tickets del servidor'
   }
 ];
 
