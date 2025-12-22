@@ -2,7 +2,7 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
-const { Client, GatewayIntentBits, AttachmentBuilder, EmbedBuilder, Partials, Events, ChannelType, PermissionFlagsBits } = require('discord.js');
+const { Client, GatewayIntentBits, AttachmentBuilder, EmbedBuilder, Partials, Events, ChannelType, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const OpenAI = require('openai');
 
 // Inicializar OpenAI con Replit AI Integrations
@@ -32,6 +32,71 @@ function getNextTicketNumber(guildId) {
 
 function getTicketCategory(guild) {
   return guild.channels.cache.find(ch => ch.name === '📋-tickets' && ch.type === ChannelType.GuildCategory);
+}
+
+async function createTicketFromButton(interaction, reason) {
+  const ticketNumber = getNextTicketNumber(interaction.guildId);
+  const ticketName = `ticket-${ticketNumber}`;
+
+  try {
+    let category = getTicketCategory(interaction.guild);
+    if (!category) {
+      category = await interaction.guild.channels.create({
+        name: '📋-tickets',
+        type: ChannelType.GuildCategory,
+      });
+    }
+
+    const ticketChannel = await interaction.guild.channels.create({
+      name: ticketName,
+      type: ChannelType.GuildText,
+      parent: category.id,
+      permissionOverwrites: [
+        { id: interaction.guild.id, deny: [PermissionFlagsBits.ViewChannel] },
+        { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
+        { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels] },
+      ],
+    });
+
+    if (!ticketsData[interaction.guildId]) ticketsData[interaction.guildId] = { count: ticketNumber, tickets: {} };
+    ticketsData[interaction.guildId].tickets[ticketNumber] = {
+      userId: interaction.user.id,
+      channelId: ticketChannel.id,
+      reason: reason,
+      createdAt: new Date().toISOString(),
+      status: 'open',
+      claimedBy: null
+    };
+    saveTickets();
+
+    const ticketEmbed = new EmbedBuilder()
+      .setTitle(`🎟️ Ticket #${ticketNumber}`)
+      .setDescription(`**Razón:** ${reason}`)
+      .setColor('#10b981')
+      .addFields(
+        { name: 'Usuario', value: `${interaction.user}`, inline: true },
+        { name: 'Estado', value: 'Abierto ✅', inline: true },
+        { name: 'Reclamado por', value: 'Nadie', inline: true }
+      )
+      .setFooter({ text: 'Los admins pueden reclamar este ticket' })
+      .setTimestamp();
+
+    const claimButton = new ActionRowBuilder()
+      .addComponents(
+        new ButtonBuilder()
+          .setCustomId(`claim_ticket_${ticketNumber}`)
+          .setLabel('Reclamar Ticket')
+          .setStyle(ButtonStyle.Primary)
+          .setEmoji('👆')
+      );
+
+    await ticketChannel.send({ embeds: [ticketEmbed], components: [claimButton] });
+
+    return { success: true, ticketNumber, channel: ticketChannel };
+  } catch (error) {
+    console.error(error);
+    return { success: false };
+  }
 }
 
 let Canvas;
@@ -131,8 +196,103 @@ client.once(Events.ClientReady, () => {
   console.log(`Bot listo: ${client.user.tag}`);
 });
 
-/* ---------- Slash commands handling ---------- */
+/* ---------- Manejo de botones e interacciones ---------- */
 client.on(Events.InteractionCreate, async interaction => {
+  // Manejar botones
+  if (interaction.isButton()) {
+    // Botón: Crear ticket desde el mensaje
+    if (interaction.customId === 'create_ticket_button') {
+      const modal = new ModalBuilder()
+        .setCustomId('ticket_modal')
+        .setTitle('Crear un Ticket');
+
+      const reasonInput = new TextInputBuilder()
+        .setCustomId('ticket_reason')
+        .setLabel('¿Cuál es el problema?')
+        .setStyle(TextInputStyle.Paragraph)
+        .setRequired(true)
+        .setMinLength(10)
+        .setMaxLength(500);
+
+      const actionRow = new ActionRowBuilder().addComponents(reasonInput);
+      modal.addComponents(actionRow);
+
+      return interaction.showModal(modal);
+    }
+
+    // Botón: Reclamar ticket
+    if (interaction.customId.startsWith('claim_ticket_')) {
+      const ticketNumber = interaction.customId.split('_')[2];
+      const ticketData = ticketsData[interaction.guildId]?.tickets?.[ticketNumber];
+
+      if (!ticketData) return interaction.reply({ content: '❌ Ticket no encontrado', ephemeral: true });
+
+      // Verificar si es admin
+      if (!interaction.member.permissions.has(PermissionFlagsBits.ManageMessages)) {
+        return interaction.reply({ content: '❌ Solo admins pueden reclamar tickets', ephemeral: true });
+      }
+
+      // Si ya está reclamado
+      if (ticketData.claimedBy) {
+        return interaction.reply({ content: `❌ Este ticket ya fue reclamado por <@${ticketData.claimedBy}>`, ephemeral: true });
+      }
+
+      // Reclamar ticket
+      ticketData.claimedBy = interaction.user.id;
+      ticketData.claimedAt = new Date().toISOString();
+      saveTickets();
+
+      // Agregar permisos al admin
+      await interaction.channel.permissionOverwrites.edit(interaction.user.id, {
+        ViewChannel: true,
+        SendMessages: true,
+        ReadMessageHistory: true,
+      });
+
+      const claimEmbed = new EmbedBuilder()
+        .setTitle('✅ Ticket Reclamado')
+        .setDescription(`${interaction.user} ha reclamado este ticket`)
+        .setColor('#8b5cf6')
+        .setTimestamp();
+
+      await interaction.reply({ embeds: [claimEmbed] });
+
+      // Actualizar embed original
+      const messages = await interaction.channel.messages.fetch({ limit: 5 });
+      const botMessage = messages.find(m => m.author.id === client.user.id && m.embeds[0]?.title?.includes('Ticket'));
+
+      if (botMessage) {
+        const updatedEmbed = EmbedBuilder.from(botMessage.embeds[0])
+          .setFields(
+            { name: 'Usuario', value: `<@${ticketData.userId}>`, inline: true },
+            { name: 'Estado', value: 'Reclamado ✅', inline: true },
+            { name: 'Reclamado por', value: `<@${interaction.user.id}>`, inline: true }
+          );
+
+        await botMessage.edit({ embeds: [updatedEmbed], components: [] });
+      }
+    }
+  }
+
+  // Modal submit
+  if (interaction.isModalSubmit()) {
+    if (interaction.customId === 'ticket_modal') {
+      const reason = interaction.fields.getTextInputValue('ticket_reason');
+
+      await interaction.deferReply({ ephemeral: true });
+
+      const result = await createTicketFromButton(interaction, reason);
+
+      if (result.success) {
+        return interaction.editReply({
+          content: `✅ Ticket #${result.ticketNumber} creado exitosamente: ${result.channel}`
+        });
+      } else {
+        return interaction.editReply({ content: '❌ Error al crear el ticket' });
+      }
+    }
+  }
+
   if (!interaction.isChatInputCommand()) return;
 
   const { commandName } = interaction;
@@ -346,7 +506,7 @@ client.on(Events.InteractionCreate, async interaction => {
   if (commandName === 'ticket-list') {
     const tickets = ticketsData[interaction.guildId]?.tickets || {};
     const ticketList = Object.entries(tickets)
-      .map(([num, data]) => `**#${num}** - ${data.reason} (${data.status})`)
+      .map(([num, data]) => `**#${num}** - ${data.reason} (${data.status})${data.claimedBy ? ` - Reclamado por <@${data.claimedBy}>` : ''}`)
       .join('\n') || 'No hay tickets';
 
     const listEmbed = new EmbedBuilder()
@@ -356,6 +516,41 @@ client.on(Events.InteractionCreate, async interaction => {
       .setTimestamp();
 
     return interaction.reply({ embeds: [listEmbed], ephemeral: true });
+  }
+
+  if (commandName === 'setup-tickets') {
+    const channel = interaction.options.getChannel('canal');
+
+    const setupEmbed = new EmbedBuilder()
+      .setTitle('🎟️ Sistema de Tickets')
+      .setDescription('Haz clic en el botón de abajo para crear un nuevo ticket de soporte. Nuestro equipo responderá lo antes posible.')
+      .setColor('#0ea5ff')
+      .addFields(
+        { name: '¿Qué es un ticket?', value: 'Un canal privado donde puedes comunicarte con nuestro equipo de soporte de forma segura.' },
+        { name: '⏱️ Tiempo de respuesta', value: 'Nuestro equipo responde en menos de 24 horas.' }
+      )
+      .setFooter({ text: 'Sistema de soporte automático' })
+      .setTimestamp();
+
+    const createButton = new ActionRowBuilder()
+      .addComponents(
+        new ButtonBuilder()
+          .setCustomId('create_ticket_button')
+          .setLabel('Crear Ticket')
+          .setStyle(ButtonStyle.Success)
+          .setEmoji('📝')
+      );
+
+    try {
+      await channel.send({ embeds: [setupEmbed], components: [createButton] });
+      return interaction.reply({
+        content: `✅ Mensaje de tickets configurado en ${channel}`,
+        ephemeral: true
+      });
+    } catch (error) {
+      console.error(error);
+      return interaction.reply({ content: '❌ Error al configurar el canal de tickets', ephemeral: true });
+    }
   }
 });
 

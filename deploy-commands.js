@@ -48,6 +48,11 @@ const commands = [
   {
     name: 'ticket-list',
     description: 'Lista todos los tickets del servidor'
+  },
+  {
+    name: 'setup-tickets',
+    description: 'Configura el canal de tickets con botones',
+    options: [{ name: 'canal', type: 7, description: 'Selecciona el canal', required: true }]
   }
 ];
 
