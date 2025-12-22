@@ -1,0 +1,35 @@
+// deploy-commands.js
+require('dotenv').config();
+const { REST, Routes } = require('discord.js');
+
+const commands = [
+  {
+    name: 'set-welcome',
+    description: 'Configura el canal de bienvenida',
+    options: [{ name: 'canal', type: 7, description: 'Selecciona el canal', required: true }]
+  },
+  {
+    name: 'set-goodbye',
+    description: 'Configura el canal de despedida',
+    options: [{ name: 'canal', type: 7, description: 'Selecciona el canal', required: true }]
+  },
+  {
+    name: 'test-welcome',
+    description: 'Envía un ejemplo de bienvenida al canal configurado'
+  }
+];
+
+const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+
+(async () => {
+  try {
+    console.log('Registrando comandos (guild)...');
+    await rest.put(
+      Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID),
+      { body: commands }
+    );
+    console.log('Comandos registrados.');
+  } catch (err) {
+    console.error(err);
+  }
+})();
