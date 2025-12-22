@@ -16,6 +16,18 @@ const commands = [
   {
     name: 'test-welcome',
     description: 'Envía un ejemplo de bienvenida al canal configurado'
+  },
+  {
+    name: 'hablar',
+    description: 'Habla con la IA',
+    options: [
+      {
+        name: 'mensaje',
+        description: 'Lo que le quieres decir a la IA',
+        type: 3,
+        required: true
+      }
+    ]
   }
 ];
 

@@ -3,6 +3,17 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const { Client, GatewayIntentBits, AttachmentBuilder, EmbedBuilder, Partials, Events } = require('discord.js');
+const OpenAI = require('openai');
+
+// Inicializar OpenAI con Replit AI Integrations
+const openai = new OpenAI.default({
+  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+});
+
+// Cooldown para limitar uso de IA
+const cooldowns = new Map();
+const COOLDOWN_TIME = 5000; // 5 segundos entre usos
 
 let Canvas;
 try {
@@ -147,6 +158,51 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     return interaction.reply({ content: 'Mensaje de prueba enviado.', ephemeral: true });
+  }
+
+  if (commandName === 'hablar') {
+    // ⏳ COOLDOWN
+    const lastUsed = cooldowns.get(interaction.user.id);
+    if (lastUsed && Date.now() - lastUsed < COOLDOWN_TIME) {
+      const wait = Math.ceil((COOLDOWN_TIME - (Date.now() - lastUsed)) / 1000);
+      return interaction.reply({
+        content: `⏳ Espera ${wait}s antes de volver a usar la IA`,
+        ephemeral: true
+      });
+    }
+
+    cooldowns.set(interaction.user.id, Date.now());
+
+    const userMessage = interaction.options.getString('mensaje');
+
+    await interaction.deferReply(); // piensa...
+
+    try {
+      const completion = await openai.chat.completions.create({
+        model: "gpt-5.1",
+        messages: [
+          {
+            role: "system",
+            content: "Eres un bot de Discord amigable, respuestas cortas y claras."
+          },
+          {
+            role: "user",
+            content: userMessage
+          }
+        ],
+        max_completion_tokens: 200
+      });
+
+      const reply = completion.choices[0].message.content;
+
+      await interaction.editReply({
+        content: reply
+      });
+
+    } catch (error) {
+      console.error(error);
+      await interaction.editReply("❌ Error al generar respuesta");
+    }
   }
 });
 
