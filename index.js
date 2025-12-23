@@ -192,8 +192,23 @@ function niceEmbed(title, desc, member, guild) {
 }
 
 /* ---------- Eventos: ready ---------- */
-client.once(Events.ClientReady, () => {
-  console.log(`Bot listo: ${client.user.tag}`);
+client.once(Events.ClientReady, async () => {
+  console.log(`\n✅ Bot listo: ${client.user.tag}\n`);
+  
+  // Verificar comandos registrados
+  try {
+    const { REST, Routes } = require('discord.js');
+    const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+    const commands = await rest.get(Routes.applicationCommands(process.env.CLIENT_ID));
+    
+    console.log(`📋 Comandos registrados: ${commands.length}`);
+    commands.forEach((cmd, i) => {
+      console.log(`   ${i + 1}. /${cmd.name}`);
+    });
+    console.log('');
+  } catch (err) {
+    console.error('Error verificando comandos:', err.message);
+  }
 });
 
 /* ---------- Manejo de botones e interacciones ---------- */
