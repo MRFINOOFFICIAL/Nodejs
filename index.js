@@ -55,6 +55,36 @@ async function logTicketCreation(interaction, ticketNumber, reason) {
   await ch.send({ embeds: [logEmbed] }).catch(console.error);
 }
 
+async function logTicketClosure(guildId, ticketNumber, ticket, rating, closedByUser) {
+  const logChannel = guildConfig[guildId]?.ticketsLogChannel;
+  if (!logChannel) return;
+  
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return;
+  
+  const ch = guild.channels.cache.get(logChannel);
+  if (!ch) return;
+
+  const ratingStars = ['⭐', '⭐⭐', '⭐⭐⭐', '⭐⭐⭐⭐', '⭐⭐⭐⭐⭐'][rating - 1] || 'Sin calificar';
+  const ratingText = ['Muy Malo', 'Malo', 'Normal', 'Bueno', 'Excelente'][rating - 1] || 'Sin calificar';
+
+  const logEmbed = new EmbedBuilder()
+    .setTitle(`✅ Ticket Cerrado`)
+    .setColor('#10b981')
+    .addFields(
+      { name: 'Ticket #', value: `${ticketNumber}`, inline: true },
+      { name: 'Usuario', value: `<@${ticket.userId}>`, inline: true },
+      { name: 'Reclamado por', value: ticket.claimedBy ? `<@${ticket.claimedBy}>` : 'Nadie', inline: true },
+      { name: 'Razón', value: ticket.reason.substring(0, 1024), inline: false },
+      { name: 'Calificación', value: `${ratingStars} - ${ratingText}`, inline: true },
+      { name: 'Cerrado por', value: `<@${closedByUser}>`, inline: true }
+    )
+    .setFooter({ text: 'Ticket finalizado' })
+    .setTimestamp();
+
+  await ch.send({ embeds: [logEmbed] }).catch(console.error);
+}
+
 async function createTicketFromButton(interaction, reason) {
   const ticketNumber = getNextTicketNumber(interaction.guildId);
   const ticketName = `ticket-${ticketNumber}`;
@@ -311,6 +341,44 @@ client.on(Events.InteractionCreate, async interaction => {
         await botMessage.edit({ embeds: [updatedEmbed], components: [] });
       }
     }
+
+    // Botones de calificación
+    if (interaction.customId.startsWith('rate_ticket_')) {
+      const [_, __, ticketNumber, rating] = interaction.customId.split('_');
+      const ticketData = ticketsData[interaction.guildId]?.tickets?.[ticketNumber];
+
+      if (!ticketData) return interaction.reply({ content: '❌ Ticket no encontrado', ephemeral: true });
+
+      // Guardar calificación
+      ticketData.rating = parseInt(rating);
+      ticketData.ratedAt = new Date().toISOString();
+      ticketData.status = 'closed';
+      ticketData.closedAt = new Date().toISOString();
+      saveTickets();
+
+      // Registrar en log
+      await logTicketClosure(interaction.guildId, ticketNumber, ticketData, parseInt(rating), interaction.user.id);
+
+      const ratingStars = ['⭐', '⭐⭐', '⭐⭐⭐', '⭐⭐⭐⭐', '⭐⭐⭐⭐⭐'][rating - 1];
+      const ratingText = ['Muy Malo', 'Malo', 'Normal', 'Bueno', 'Excelente'][rating - 1];
+
+      const ratingEmbed = new EmbedBuilder()
+        .setTitle('✅ Ticket Cerrado')
+        .setDescription(`Gracias por tu calificación`)
+        .setColor('#10b981')
+        .addFields(
+          { name: 'Calificación', value: `${ratingStars} - ${ratingText}`, inline: false }
+        )
+        .setFooter({ text: 'El canal será eliminado en 10 segundos...' })
+        .setTimestamp();
+
+      await interaction.reply({ embeds: [ratingEmbed] });
+
+      // Eliminar canal después de 10 segundos
+      setTimeout(() => {
+        interaction.channel.delete().catch(console.error);
+      }, 10000);
+    }
   }
 
   // Modal submit
@@ -437,30 +505,46 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!fs.existsSync('./transcripts')) fs.mkdirSync('./transcripts');
       fs.writeFileSync(transcriptFile, transcript);
 
-      // Actualizar estado del ticket
-      ticketsData[interaction.guildId].tickets[ticketNumber].status = 'closed';
-      ticketsData[interaction.guildId].tickets[ticketNumber].closedAt = new Date().toISOString();
-      saveTickets();
-
-      // Mensaje de cierre
-      const closeEmbed = new EmbedBuilder()
-        .setTitle('🎟️ Ticket Cerrado')
-        .setDescription(`Ticket #${ticketNumber} ha sido cerrado`)
-        .setColor('#ef4444')
+      // Pedir calificación
+      const ratingEmbed = new EmbedBuilder()
+        .setTitle('⭐ Califica tu Experiencia')
+        .setDescription(`¿Cómo fue tu experiencia con nuestro equipo de soporte?`)
+        .setColor('#f59e0b')
         .addFields(
-          { name: 'Razón Original', value: ticket.reason, inline: false },
-          { name: 'Creado', value: new Date(ticket.createdAt).toLocaleString(), inline: true },
-          { name: 'Cerrado', value: new Date().toLocaleString(), inline: true }
+          { name: '1 - Muy Malo', value: 'Muy insatisfecho', inline: false },
+          { name: '2 - Malo', value: 'Insatisfecho', inline: false },
+          { name: '3 - Normal', value: 'Neutral', inline: false },
+          { name: '4 - Bueno', value: 'Satisfecho', inline: false },
+          { name: '5 - Excelente', value: 'Muy satisfecho', inline: false }
         )
-        .setFooter({ text: 'El canal será eliminado en 10 segundos...' })
+        .setFooter({ text: 'Por favor, elige una calificación' })
         .setTimestamp();
 
-      await interaction.reply({ embeds: [closeEmbed] });
+      const ratingButtons = new ActionRowBuilder()
+        .addComponents(
+          new ButtonBuilder()
+            .setCustomId(`rate_ticket_${ticketNumber}_1`)
+            .setLabel('⭐')
+            .setStyle(ButtonStyle.Danger),
+          new ButtonBuilder()
+            .setCustomId(`rate_ticket_${ticketNumber}_2`)
+            .setLabel('⭐⭐')
+            .setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder()
+            .setCustomId(`rate_ticket_${ticketNumber}_3`)
+            .setLabel('⭐⭐⭐')
+            .setStyle(ButtonStyle.Primary),
+          new ButtonBuilder()
+            .setCustomId(`rate_ticket_${ticketNumber}_4`)
+            .setLabel('⭐⭐⭐⭐')
+            .setStyle(ButtonStyle.Success),
+          new ButtonBuilder()
+            .setCustomId(`rate_ticket_${ticketNumber}_5`)
+            .setLabel('⭐⭐⭐⭐⭐')
+            .setStyle(ButtonStyle.Success)
+        );
 
-      // Eliminar canal después de 10 segundos
-      setTimeout(() => {
-        interaction.channel.delete().catch(console.error);
-      }, 10000);
+      await interaction.reply({ embeds: [ratingEmbed], components: [ratingButtons] });
 
     } catch (error) {
       console.error(error);
@@ -471,7 +555,12 @@ client.on(Events.InteractionCreate, async interaction => {
   if (commandName === 'ticket-list') {
     const tickets = ticketsData[interaction.guildId]?.tickets || {};
     const ticketList = Object.entries(tickets)
-      .map(([num, data]) => `**#${num}** - ${data.reason} (${data.status})${data.claimedBy ? ` - Reclamado por <@${data.claimedBy}>` : ''}`)
+      .map(([num, data]) => {
+        const status = data.status === 'closed' ? '✅ Cerrado' : '🔓 Abierto';
+        const rating = data.rating ? ` - ⭐${'⭐'.repeat(data.rating - 1)}` : '';
+        const claimed = data.claimedBy ? ` - <@${data.claimedBy}>` : '';
+        return `**#${num}** - ${data.reason.substring(0, 50)}... (${status})${rating}${claimed}`;
+      })
       .join('\n') || 'No hay tickets';
 
     const listEmbed = new EmbedBuilder()
