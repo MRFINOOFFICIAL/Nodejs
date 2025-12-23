@@ -34,6 +34,27 @@ function getTicketCategory(guild) {
   return guild.channels.cache.find(ch => ch.name === '📋-tickets' && ch.type === ChannelType.GuildCategory);
 }
 
+async function logTicketCreation(interaction, ticketNumber, reason) {
+  const logChannel = guildConfig[interaction.guildId]?.ticketsLogChannel;
+  if (!logChannel) return;
+  
+  const ch = interaction.guild.channels.cache.get(logChannel);
+  if (!ch) return;
+
+  const logEmbed = new EmbedBuilder()
+    .setTitle(`📝 Nuevo Ticket Creado`)
+    .setColor('#0ea5ff')
+    .addFields(
+      { name: 'Ticket #', value: `${ticketNumber}`, inline: true },
+      { name: 'Usuario', value: `<@${interaction.user.id}>`, inline: true },
+      { name: 'Razón', value: reason.substring(0, 1024), inline: false }
+    )
+    .setFooter({ text: `Creado` })
+    .setTimestamp();
+
+  await ch.send({ embeds: [logEmbed] }).catch(console.error);
+}
+
 async function createTicketFromButton(interaction, reason) {
   const ticketNumber = getNextTicketNumber(interaction.guildId);
   const ticketName = `ticket-${ticketNumber}`;
@@ -91,6 +112,9 @@ async function createTicketFromButton(interaction, reason) {
       );
 
     await ticketChannel.send({ embeds: [ticketEmbed], components: [claimButton] });
+
+    // Registrar ticket en canal de log
+    await logTicketCreation(interaction, ticketNumber, reason);
 
     return { success: true, ticketNumber, channel: ticketChannel };
   } catch (error) {
@@ -391,80 +415,6 @@ client.on(Events.InteractionCreate, async interaction => {
     }
   }
 
-  // 🎟️ SISTEMA DE TICKETS
-  if (commandName === 'ticket-open') {
-    const ticketReason = interaction.options.getString('razon');
-    const ticketNumber = getNextTicketNumber(interaction.guildId);
-    const ticketName = `ticket-${ticketNumber}`;
-
-    try {
-      // Crear categoría de tickets si no existe
-      let category = getTicketCategory(interaction.guild);
-      if (!category) {
-        category = await interaction.guild.channels.create({
-          name: '📋-tickets',
-          type: ChannelType.GuildCategory,
-        });
-      }
-
-      // Crear canal privado del ticket
-      const ticketChannel = await interaction.guild.channels.create({
-        name: ticketName,
-        type: ChannelType.GuildText,
-        parent: category.id,
-        permissionOverwrites: [
-          {
-            id: interaction.guild.id,
-            deny: [PermissionFlagsBits.ViewChannel],
-          },
-          {
-            id: interaction.user.id,
-            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-          },
-          {
-            id: client.user.id,
-            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels],
-          },
-        ],
-      });
-
-      // Guardar info del ticket
-      if (!ticketsData[interaction.guildId]) ticketsData[interaction.guildId] = { count: ticketNumber, tickets: {} };
-      ticketsData[interaction.guildId].tickets[ticketNumber] = {
-        userId: interaction.user.id,
-        channelId: ticketChannel.id,
-        reason: ticketReason,
-        createdAt: new Date().toISOString(),
-        status: 'open'
-      };
-      saveTickets();
-
-      // Enviar embed bonito en el canal del ticket
-      const ticketEmbed = new EmbedBuilder()
-        .setTitle(`🎟️ Ticket #${ticketNumber}`)
-        .setDescription(`**Razón:** ${ticketReason}`)
-        .setColor('#10b981')
-        .addFields(
-          { name: 'Usuario', value: `${interaction.user}`, inline: true },
-          { name: 'Estado', value: 'Abierto ✅', inline: true },
-          { name: 'Creado', value: `<t:${Math.floor(Date.now() / 1000)}:R>`, inline: true }
-        )
-        .setFooter({ text: `Use /ticket-close para cerrar este ticket` })
-        .setTimestamp();
-
-      await ticketChannel.send({ embeds: [ticketEmbed] });
-
-      // Responder al usuario
-      return interaction.reply({
-        content: `✅ Ticket #${ticketNumber} creado exitosamente: ${ticketChannel}`,
-        ephemeral: true
-      });
-
-    } catch (error) {
-      console.error(error);
-      return interaction.reply({ content: '❌ Error al crear el ticket', ephemeral: true });
-    }
-  }
 
   if (commandName === 'ticket-close') {
     const ticketData = Object.entries(ticketsData[interaction.guildId]?.tickets || {}).find(
@@ -566,6 +516,26 @@ client.on(Events.InteractionCreate, async interaction => {
       console.error(error);
       return interaction.reply({ content: '❌ Error al configurar el canal de tickets', ephemeral: true });
     }
+  }
+
+  if (commandName === 'setup-tickets-log') {
+    const channel = interaction.options.getChannel('canal');
+    guildConfig[interaction.guildId] = guildConfig[interaction.guildId] || {};
+    guildConfig[interaction.guildId].ticketsLogChannel = channel.id;
+    saveConfig();
+
+    const testEmbed = new EmbedBuilder()
+      .setTitle('✅ Canal de Log de Tickets Configurado')
+      .setDescription(`Aquí se registrarán todos los tickets creados`)
+      .setColor('#10b981')
+      .setTimestamp();
+
+    await channel.send({ embeds: [testEmbed] });
+
+    return interaction.reply({
+      content: `✅ Canal de log de tickets configurado en ${channel}`,
+      ephemeral: true
+    });
   }
 });
 

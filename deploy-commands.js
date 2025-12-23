@@ -30,18 +30,6 @@ const commands = [
     ]
   },
   {
-    name: 'ticket-open',
-    description: 'Abre un nuevo ticket de soporte',
-    options: [
-      {
-        name: 'razon',
-        description: 'Razón del ticket',
-        type: 3,
-        required: true
-      }
-    ]
-  },
-  {
     name: 'ticket-close',
     description: 'Cierra un ticket (solo en canal de ticket)'
   },
@@ -53,6 +41,11 @@ const commands = [
     name: 'setup-tickets',
     description: 'Configura el canal de tickets con botones',
     options: [{ name: 'canal', type: 7, description: 'Selecciona el canal', required: true }]
+  },
+  {
+    name: 'setup-tickets-log',
+    description: 'Configura el canal para registrar tickets creados',
+    options: [{ name: 'canal', type: 7, description: 'Selecciona el canal de log', required: true }]
   }
 ];
 
