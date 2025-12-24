@@ -24,6 +24,51 @@ function saveTickets() {
   fs.writeFileSync(TICKETS_FILE, JSON.stringify(ticketsData, null, 2));
 }
 
+// Sistema de niveles con temática de fútbol
+const USERS_FILE = './users-data.json';
+let usersData = {};
+if (fs.existsSync(USERS_FILE)) usersData = JSON.parse(fs.readFileSync(USERS_FILE));
+
+function saveUsers() {
+  fs.writeFileSync(USERS_FILE, JSON.stringify(usersData, null, 2));
+}
+
+const LEVELS = [
+  { level: 1, xpRequired: 0, rank: '⚽ Novato', emoji: '🟤' },
+  { level: 2, xpRequired: 100, rank: '🟢 Aficionado', emoji: '🟢' },
+  { level: 3, xpRequired: 250, rank: '🔵 Hincha', emoji: '🔵' },
+  { level: 4, xpRequired: 450, rank: '🟡 Fanático', emoji: '🟡' },
+  { level: 5, xpRequired: 700, rank: '🔴 Ultra', emoji: '🔴' },
+  { level: 6, xpRequired: 1000, rank: '⭐ Futbolero', emoji: '⭐' },
+  { level: 7, xpRequired: 1350, rank: '🏆 Campeón', emoji: '🏆' },
+  { level: 8, xpRequired: 1750, rank: '👑 Rey del Fútbol', emoji: '👑' },
+  { level: 9, xpRequired: 2200, rank: '💎 Leyenda', emoji: '💎' },
+  { level: 10, xpRequired: 3000, rank: '🌟 Leyenda Viviente', emoji: '🌟' }
+];
+
+function getUserLevel(xp) {
+  for (let i = LEVELS.length - 1; i >= 0; i--) {
+    if (xp >= LEVELS[i].xpRequired) return LEVELS[i];
+  }
+  return LEVELS[0];
+}
+
+function getNextLevel(xp) {
+  for (let i = 0; i < LEVELS.length; i++) {
+    if (xp < LEVELS[i].xpRequired) return LEVELS[i];
+  }
+  return LEVELS[LEVELS.length - 1];
+}
+
+function addXP(userId, guildId, amount) {
+  const key = `${guildId}_${userId}`;
+  if (!usersData[key]) usersData[key] = { userId, guildId, xp: 0, lastActivity: new Date().toISOString() };
+  usersData[key].xp += amount;
+  usersData[key].lastActivity = new Date().toISOString();
+  saveUsers();
+  return usersData[key].xp;
+}
+
 function getNextTicketNumber(guildId) {
   if (!ticketsData[guildId]) ticketsData[guildId] = { count: 0, tickets: {} };
   ticketsData[guildId].count = (ticketsData[guildId].count || 0) + 1;
@@ -146,7 +191,11 @@ async function createTicketFromButton(interaction, reason) {
     // Registrar ticket en canal de log
     await logTicketCreation(interaction, ticketNumber, reason);
 
-    return { success: true, ticketNumber, channel: ticketChannel };
+    // Agregar XP por crear ticket
+    const totalXP = addXP(interaction.user.id, interaction.guildId, 30);
+    const currentLevel = getUserLevel(totalXP);
+
+    return { success: true, ticketNumber, channel: ticketChannel, xp: 30, totalXP, level: currentLevel };
   } catch (error) {
     console.error(error);
     return { success: false };
@@ -311,6 +360,10 @@ client.on(Events.InteractionCreate, async interaction => {
       ticketData.claimedAt = new Date().toISOString();
       saveTickets();
 
+      // Agregar XP por reclamar ticket
+      const totalXP = addXP(interaction.user.id, interaction.guildId, 20);
+      const currentLevel = getUserLevel(totalXP);
+
       // Agregar permisos al admin
       await interaction.channel.permissionOverwrites.edit(interaction.user.id, {
         ViewChannel: true,
@@ -320,7 +373,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
       const claimEmbed = new EmbedBuilder()
         .setTitle('✅ Ticket Reclamado')
-        .setDescription(`${interaction.user} ha reclamado este ticket`)
+        .setDescription(`${interaction.user} ha reclamado este ticket\n📊 +20 XP (Total: ${totalXP} XP) | ${currentLevel.emoji} ${currentLevel.rank}`)
         .setColor('#8b5cf6')
         .setTimestamp();
 
@@ -392,7 +445,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
       if (result.success) {
         return interaction.editReply({
-          content: `✅ Ticket #${result.ticketNumber} creado exitosamente: ${result.channel}`
+          content: `✅ Ticket #${result.ticketNumber} creado exitosamente: ${result.channel}\n📊 +30 XP (Total: ${result.totalXP} XP) | ${result.level.emoji} ${result.level.rank}`
         });
       } else {
         return interaction.editReply({ content: '❌ Error al crear el ticket' });
@@ -473,8 +526,12 @@ client.on(Events.InteractionCreate, async interaction => {
 
       const reply = completion.choices[0].message.content;
 
+      // Agregar XP por usar la IA
+      const totalXP = addXP(interaction.user.id, interaction.guildId, 50);
+      const currentLevel = getUserLevel(totalXP);
+
       await interaction.editReply({
-        content: reply
+        content: reply + `\n\n💬 +50 XP (Total: ${totalXP} XP) | ${currentLevel.emoji} ${currentLevel.rank}`
       });
 
     } catch (error) {
@@ -625,6 +682,56 @@ client.on(Events.InteractionCreate, async interaction => {
       content: `✅ Canal de log de tickets configurado en ${channel}`,
       ephemeral: true
     });
+  }
+
+  if (commandName === 'perfil') {
+    const userId = interaction.user.id;
+    const guildId = interaction.guildId;
+    const key = `${guildId}_${userId}`;
+    const userData = usersData[key] || { xp: 0 };
+    const currentLevel = getUserLevel(userData.xp);
+    const nextLevel = getNextLevel(userData.xp);
+    
+    const xpToNext = nextLevel.xpRequired - userData.xp;
+    const progressPercent = ((userData.xp - currentLevel.xpRequired) / (nextLevel.xpRequired - currentLevel.xpRequired)) * 100;
+
+    const profileEmbed = new EmbedBuilder()
+      .setTitle(`${currentLevel.emoji} Perfil de ${interaction.user.username}`)
+      .setColor('#0ea5ff')
+      .setThumbnail(interaction.user.displayAvatarURL())
+      .addFields(
+        { name: 'Rango Actual', value: `${currentLevel.rank}`, inline: true },
+        { name: 'Nivel', value: `${currentLevel.level}/10`, inline: true },
+        { name: 'XP', value: `${userData.xp}`, inline: true },
+        { name: 'Próximo Rango', value: `${nextLevel.rank}`, inline: true },
+        { name: 'XP Necesario', value: `${xpToNext} XP`, inline: true },
+        { name: 'Progreso', value: `${'▓'.repeat(Math.floor(progressPercent / 10))}${'░'.repeat(10 - Math.floor(progressPercent / 10))} ${Math.round(progressPercent)}%`, inline: false }
+      )
+      .setFooter({ text: 'Gana XP usando /hablar, creando tickets y reclamándolos' })
+      .setTimestamp();
+
+    return interaction.reply({ embeds: [profileEmbed], ephemeral: true });
+  }
+
+  if (commandName === 'tabla-clasificacion') {
+    const guildId = interaction.guildId;
+    const guildUsers = Object.values(usersData).filter(u => u.guildId === guildId);
+    const sorted = guildUsers.sort((a, b) => b.xp - a.xp).slice(0, 10);
+
+    const ranking = sorted.map((user, idx) => {
+      const level = getUserLevel(user.xp);
+      const medal = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'][idx];
+      return `${medal} <@${user.userId}> - ${level.emoji} ${level.rank} (${user.xp} XP)`;
+    }).join('\n') || 'No hay datos aún';
+
+    const rankingEmbed = new EmbedBuilder()
+      .setTitle('🏆 Tabla de Clasificación')
+      .setDescription(ranking)
+      .setColor('#f59e0b')
+      .setFooter({ text: 'Top 10 futboleros del servidor' })
+      .setTimestamp();
+
+    return interaction.reply({ embeds: [rankingEmbed], ephemeral: true });
   }
 });
 

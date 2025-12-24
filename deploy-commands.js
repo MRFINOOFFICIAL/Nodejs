@@ -46,6 +46,14 @@ const commands = [
     name: 'setup-tickets-log',
     description: 'Configura el canal para registrar tickets creados',
     options: [{ name: 'canal', type: 7, description: 'Selecciona el canal de log', required: true }]
+  },
+  {
+    name: 'perfil',
+    description: 'Ver tu perfil de nivel y XP'
+  },
+  {
+    name: 'tabla-clasificacion',
+    description: 'Ver la tabla de clasificación del servidor'
   }
 ];
 
