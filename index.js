@@ -15,6 +15,11 @@ const openai = new OpenAI.default({
 const cooldowns = new Map();
 const COOLDOWN_TIME = 5000; // 5 segundos entre usos
 
+// Tracking de usuarios en voz
+const voiceUsers = new Map(); // userId -> { guildId, lastXPTime }
+const VOICE_XP_INTERVAL = 5 * 60 * 1000; // 5 minutos
+const VOICE_XP_AMOUNT = 10;
+
 // Sistema de tickets
 const TICKETS_FILE = './tickets-data.json';
 let ticketsData = {};
@@ -225,6 +230,7 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.DirectMessages,
+    GatewayIntentBits.GuildVoiceStates,
   ],
   partials: [Partials.Channel, Partials.Message]
 });
@@ -311,6 +317,37 @@ client.once(Events.ClientReady, async () => {
     console.log('');
   } catch (err) {
     console.error('Error verificando comandos:', err.message);
+  }
+
+  // Iniciar loop de XP por voz
+  setInterval(() => {
+    voiceUsers.forEach((data, userId) => {
+      const now = Date.now();
+      if (now - data.lastXPTime >= VOICE_XP_INTERVAL) {
+        const totalXP = addXP(userId, data.guildId, VOICE_XP_AMOUNT);
+        data.lastXPTime = now;
+        // No notificamos en voz para no spammear
+      }
+    });
+  }, 30000); // Verificar cada 30 segundos
+});
+
+/* ---------- Eventos: cambios de voz ---------- */
+client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+  const userId = newState.id;
+  const guildId = newState.guild.id;
+  const key = userId;
+
+  // Entró a un canal de voz
+  if (newState.channel && !oldState.channel) {
+    voiceUsers.set(key, {
+      guildId,
+      lastXPTime: Date.now()
+    });
+  }
+  // Salió de un canal de voz
+  else if (!newState.channel && oldState.channel) {
+    voiceUsers.delete(key);
   }
 });
 
@@ -531,7 +568,7 @@ client.on(Events.InteractionCreate, async interaction => {
       const currentLevel = getUserLevel(totalXP);
 
       await interaction.editReply({
-        content: reply + `\n\n💬 +50 XP (Total: ${totalXP} XP) | ${currentLevel.emoji} ${currentLevel.rank}`
+        content: reply + `\n\n💬 +50 XP (Total: ${totalXP} XP) | ${currentLevel.emoji} ${currentLevel.rank} (Mensaje)`
       });
 
     } catch (error) {
