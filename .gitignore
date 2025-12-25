@@ -131,3 +131,21 @@ dist
 
 # Replit debugger
 .breakpoints
+
+# Environment variables (use .env.example as template)
+.env
+.env.local
+.env.development.local
+.env.production.local
+
+# Data files (store per-guild/user data)
+tickets-data.json
+users-data.json
+guild-config.json
+
+# Ticket transcripts
+transcripts/
+
+# System files
+.DS_Store
+Thumbs.db

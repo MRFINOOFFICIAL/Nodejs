@@ -1,12 +1,13 @@
 {
-  "name": "nodejs",
+  "name": "discord-football-bot",
   "version": "1.0.0",
-  "description": "",
+  "description": "Bot de Discord con temática de fútbol: tickets, sistema de niveles/XP, chat con IA y bienvenidas",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node index.js",
+    "deploy": "node deploy-commands.js"
   },
-  "keywords": [],
+  "keywords": ["discord", "bot", "tickets", "leveling", "xp", "ai", "openai", "football"],
   "author": "",
   "license": "ISC",
   "dependencies": {
